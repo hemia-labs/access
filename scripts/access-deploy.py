@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 import urllib.request
 
 
@@ -121,12 +122,21 @@ def perform(root, bundle, operation, acknowledge_schema=False, backup_confirmed=
             "finally{if(d.isInitialized)await d.destroy()}})().catch(e=>{console.error(e.message);process.exit(1)})")
 
     def start(directory):
-        compose(directory, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '120')
-        compose(directory, 'exec', '-T', 'api', 'node', '-e',
-            "(async()=>{for(const p of ['/health/ready','/.well-known/jwks.json']){"
-            "const r=await fetch('http://web:3000'+p,{signal:AbortSignal.timeout(10000)});"
-            "if(!r.ok)throw Error('Access probe failed: '+p+' '+r.status)}})()"
-            ".catch(e=>{console.error(e.message);process.exit(1)})")
+        compose(directory, 'up', '-d', '--no-build')
+        # Without recurring Docker checks, wait for readiness only during deployment.
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                compose(directory, 'exec', '-T', 'api', 'node', '-e',
+                    "(async()=>{for(const p of ['/health/ready','/.well-known/jwks.json']){"
+                    "const r=await fetch('http://web:3000'+p,{signal:AbortSignal.timeout(10000)});"
+                    "if(!r.ok)throw Error('Access probe failed: '+p+' '+r.status)}})()"
+                    ".catch(e=>{console.error(e.message);process.exit(1)})")
+                break
+            except subprocess.CalledProcessError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(2)
         for path in ['/health/ready', '/.well-known/jwks.json']:
             request = urllib.request.Request(public_url + path, headers={
                 'User-Agent': 'Hemia-Access-Deploy/1.0',

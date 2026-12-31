@@ -105,13 +105,31 @@ export class InvitationsService {
   }
 
   async findOne(id: string, actor: AccessActor) {
-    const invitation = await this.invitations.findOneBy({ id });
+    const invitation = await this.invitations.findOne({
+      where: { id },
+      relations: {
+        acceptedByIdentity: true,
+        createdByIdentity: true,
+        organization: true,
+      },
+    });
     if (!invitation) throw this.notFound('Invitation not found');
     requireReadableOrganization(
       await readableOrganizationIds(this.dataSource, actor, 'membership.read'),
       invitation.organizationId,
     );
-    return this.safe(invitation);
+    const { acceptedByIdentity, createdByIdentity, organization, ...rest } =
+      invitation;
+    return {
+      ...this.safe(rest as Invitation),
+      acceptedBy: this.identitySnapshot(acceptedByIdentity),
+      invitedBy: this.identitySnapshot(createdByIdentity),
+      organizationName: organization?.name ?? null,
+      status:
+        invitation.status === 'pending' && invitation.expiresAt <= new Date()
+          ? 'expired'
+          : invitation.status,
+    };
   }
 
   async create(
@@ -556,6 +574,15 @@ export class InvitationsService {
     const { tokenHash: _tokenHash, ...safe } = invitation;
     void _tokenHash;
     return safe as unknown as Record<string, unknown>;
+  }
+
+  private identitySnapshot(identity?: IdentityReference | null) {
+    if (!identity) return null;
+    return {
+      displayName: identity.displayNameSnapshot,
+      email: identity.emailSnapshot,
+      identityType: identity.identityType,
+    };
   }
 
   private notFound(message: string) {

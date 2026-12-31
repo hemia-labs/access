@@ -80,6 +80,43 @@ class DeploymentTest(unittest.TestCase):
         self.assertFalse(any('migration:run' in c for c in self.commands))
         self.assertTrue(any('showMigrations' in ' '.join(c) for c in self.commands))
 
+    def test_deploy_waits_for_initial_readiness_without_recurring_checks(self):
+        bundle = self.bundle('access-v1.0.0')
+        attempts = 0
+
+        def slow_start(args, **kwargs):
+            nonlocal attempts
+            if 'exec' in args:
+                attempts += 1
+                if attempts == 1:
+                    raise subprocess.CalledProcessError(1, args)
+            return self.command(args, **kwargs)
+
+        with patch.object(deploy.subprocess, 'run', side_effect=slow_start), \
+             patch.object(deploy.urllib.request, 'urlopen', side_effect=self.response), \
+             patch.object(deploy.time, 'sleep') as sleep:
+            deploy.perform(self.root, bundle, 'deploy')
+        self.assertEqual(attempts, 2)
+        sleep.assert_called_once_with(2)
+        self.assertEqual((self.root / 'current').resolve().name, 'access-v1.0.0')
+
+    def test_readiness_timeout_recovers_previous_release(self):
+        self.perform(self.bundle('access-v1.0.0'))
+        candidate = self.bundle('access-v1.0.1')
+
+        def unavailable(args, **kwargs):
+            if '/access-v1.0.1/compose.json' in ' '.join(args) and 'exec' in args:
+                raise subprocess.CalledProcessError(1, args)
+            return self.command(args, **kwargs)
+
+        with patch.object(deploy.subprocess, 'run', side_effect=unavailable), \
+             patch.object(deploy.urllib.request, 'urlopen', side_effect=self.response), \
+             patch.object(deploy.time, 'monotonic', side_effect=[0, 121, 122]):
+            with self.assertRaises(subprocess.CalledProcessError):
+                deploy.perform(self.root, candidate, 'deploy')
+        self.assertEqual((self.root / 'current').resolve().name, 'access-v1.0.0')
+        self.assertIn('"recovered"', (self.root / 'history.jsonl').read_text())
+
     def test_asset_tampering_fails_before_docker(self):
         bundle = self.bundle('access-v1.0.0')
         (bundle / 'compose.json').write_text('{}')
