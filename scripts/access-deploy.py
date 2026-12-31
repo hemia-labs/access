@@ -122,7 +122,7 @@ def perform(root, bundle, operation, acknowledge_schema=False, backup_confirmed=
             "finally{if(d.isInitialized)await d.destroy()}})().catch(e=>{console.error(e.message);process.exit(1)})")
 
     def start(directory):
-        compose(directory, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '120')
+        compose(directory, 'up', '-d', '--no-build')
         # Without recurring Docker checks, wait for readiness only during deployment.
         deadline = time.monotonic() + 120
         while True:

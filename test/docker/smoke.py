@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='access-docker-') as directory:
         run('run', '--rm', '--no-deps', 'api', 'node', 'node_modules/typeorm/cli.js',
             'migration:run', '-d', 'dist/data-source.js', capture=True)
         run('run', '--rm', '--no-deps', 'api', 'node', 'dist/src/database/seeds/run-seeds.js', capture=True)
-        run('up', '-d', '--no-build', '--wait', '--wait-timeout', '120')
+        run('up', '-d', '--no-build')
         wait_ready()
         check_http('/health/ready', "r.status===200 && body.status==='ok'", web=True)
         check_http('/.well-known/jwks.json', "r.status===200 && body.keys.length===1 && !body.keys[0].d", web=True)
@@ -123,7 +123,7 @@ with tempfile.TemporaryDirectory(prefix='access-docker-') as directory:
         before = json.loads(run('exec', '-T', 'api', 'node', '-e', jwks_probe, capture=True))
         print('PASS: production Redis/RabbitMQ, manual migrations/seeds, Next.js, API proxy, public JWKS and authorization', flush=True)
         run('restart', 'api')
-        run('up', '-d', '--no-build', '--wait', '--wait-timeout', '120')
+        run('up', '-d', '--no-build')
         wait_ready()
         check_http('/.well-known/jwks.json', 'r.status===200 && body.keys.length===1', web=True)
         after = json.loads(run('exec', '-T', 'api', 'node', '-e', jwks_probe, capture=True))
