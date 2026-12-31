@@ -130,10 +130,60 @@ describe('Caller-scoped organization reads', () => {
     ).rejects.toThrow('Insufficient permission');
     expect(repository.findAndCount).not.toHaveBeenCalled();
   });
+  it('returns scoped, expired invitation details without hashes or raw relations', async () => {
+    const ds = source([row('membership.read')]);
+    const identity = {
+      displayNameSnapshot: 'Sender',
+      emailSnapshot: 'sender@example.test',
+      identityType: 'workforce_user',
+      subjectId: 'private',
+    };
+    const repository = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 'invite',
+        organizationId: 'own',
+        organization: { name: 'Example' },
+        createdByIdentity: identity,
+        acceptedByIdentity: null,
+        expiresAt: new Date(0),
+        status: 'pending',
+        tokenHash: 'secret',
+      }),
+    };
+    const service = new InvitationsService(
+      ds as never,
+      repository as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await service.findOne('invite', actor)).toEqual({
+      id: 'invite',
+      organizationId: 'own',
+      organizationName: 'Example',
+      expiresAt: new Date(0),
+      invitedBy: {
+        displayName: 'Sender',
+        email: 'sender@example.test',
+        identityType: 'workforce_user',
+      },
+      acceptedBy: null,
+      status: 'expired',
+    });
+    expect(repository.findOne).toHaveBeenCalledWith({
+      where: { id: 'invite' },
+      relations: {
+        acceptedByIdentity: true,
+        createdByIdentity: true,
+        organization: true,
+      },
+    });
+  });
   it('refuses invitation details from another organization', async () => {
     const ds = source([row('membership.read')]);
     const repository = {
-      findOneBy: jest.fn().mockResolvedValue({
+      findOne: jest.fn().mockResolvedValue({
         id: 'invite',
         organizationId: 'other',
         tokenHash: 'secret',
